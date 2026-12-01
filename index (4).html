@@ -1,0 +1,220 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Neuron Descent</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Manrope:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{--bone:#f2efe6;--aqua:#7ef0d4;--amber:#ffb347;--rose:#ff9fcf;--deep:#031a20}
+*{box-sizing:border-box;margin:0}
+body{height:640vh;background:var(--deep);color:var(--bone);font-family:'Manrope',system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+canvas{position:fixed;inset:0;width:100vw;height:100vh;display:block}
+.panel{position:fixed;left:clamp(20px,6vw,88px);bottom:clamp(40px,12vh,120px);max-width:min(30rem,86vw);opacity:0;pointer-events:none;transform:translateY(14px);will-change:opacity,transform}
+.panel h1,.panel h2{font-family:'Instrument Serif',Georgia,serif;font-weight:400;line-height:.95;letter-spacing:-.01em}
+.panel h1{font-size:clamp(3.4rem,10vw,8rem)}
+.panel h2{font-size:clamp(2.4rem,6vw,4.6rem)}
+.panel p{margin-top:1rem;font-size:1.02rem;line-height:1.6;max-width:36ch;opacity:.86}
+.hint{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);font-size:.85rem;opacity:.7;transition:opacity .4s;pointer-events:none}
+.scale{position:fixed;right:clamp(20px,4vw,56px);bottom:clamp(24px,5vh,48px);display:flex;align-items:center;gap:12px;font-size:.9rem;opacity:.85;pointer-events:none}
+.scale i{display:block;width:64px;height:2px;background:var(--bone)}
+.rail{position:fixed;right:clamp(14px,2.4vw,30px);top:50%;transform:translateY(-50%);width:2px;height:120px;background:rgba(242,239,230,.2);pointer-events:none}
+.rail b{display:block;width:100%;height:0;background:var(--amber)}
+#p3{bottom:auto;top:clamp(40px,14vh,140px)}
+@media (prefers-reduced-motion:reduce){.panel{transition:none}}
+</style>
+</head>
+<body>
+<canvas id="stage" aria-label="A 3D scroll journey from a whole brain down to a single synapse"></canvas>
+
+<div class="panel" id="p0"><h1>Neuron Descent</h1><p>A scroll-driven dive from the whole brain down to a single synapse.</p></div>
+<div class="panel" id="p1"><h2>Eighty-six billion</h2><p>Roughly that many neurons, each one wired to thousands of others. Fall in between them.</p></div>
+<div class="panel" id="p2"><h2>The signal</h2><p>A pulse of electricity runs down the axon at up to roughly a hundred metres per second.</p></div>
+<div class="panel" id="p3"><h2>The gap</h2><p>At the synapse the pulse becomes chemistry. Vesicles empty their neurotransmitters across a gap only tens of nanometres wide.</p></div>
+
+<div class="hint" id="hint">Scroll to descend</div>
+<div class="scale"><span id="scaleTxt">about 10 cm</span><i></i></div>
+<div class="rail"><b id="railFill"></b></div>
+
+<script>
+(() => {
+const REDUCED = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const cv = document.getElementById('stage'), ctx = cv.getContext('2d');
+let W, H, F, dpr;
+function resize() { dpr = Math.min(devicePixelRatio || 1, 2); W = innerWidth; H = innerHeight; cv.width = W * dpr; cv.height = H * dpr; ctx.setTransform(dpr, 0, 0, dpr, 0, 0); F = Math.min(W, H * 1.25) * .95; }
+resize(); addEventListener('resize', resize);
+
+/* ---------- seeded random so the world is the same every visit ---------- */
+let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+const rr = (a, b) => a + rnd() * (b - a), clamp = (v, a, b) => Math.max(a, Math.min(b, v)), sstep = t => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); };
+
+/* ---------- glow sprites ---------- */
+function sprite(rgb) {
+  const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d');
+  const r = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+  r.addColorStop(0, 'rgba(255,255,255,1)'); r.addColorStop(.18, `rgba(${rgb},.95)`); r.addColorStop(.5, `rgba(${rgb},.25)`); r.addColorStop(1, `rgba(${rgb},0)`);
+  g.fillStyle = r; g.fillRect(0, 0, 64, 64); return c;
+}
+const SP = { aqua: sprite('126,240,212'), amber: sprite('255,179,71'), rose: sprite('255,159,207') };
+
+/* ---------- world ---------- */
+// brain: two lumpy hemispheres
+const BN = 4600, bx = new Float32Array(BN), by = new Float32Array(BN), bz = new Float32Array(BN);
+for (let i = 0; i < BN; i++) {
+  const side = i % 2 ? 1 : -1; let x, y, z, l;
+  do { x = rr(-1, 1); y = rr(-1, 1); z = rr(-1, 1); l = Math.hypot(x, y, z); } while (l > 1 || l < .05);
+  x /= l; y /= l; z /= l;
+  const n = Math.sin(x * 9 + y * 5) * Math.sin(y * 8 + z * 6) * Math.sin(z * 7 + x * 4), k = 1 + .09 * n;
+  bx[i] = side * .82 + x * 1.5 * k; by[i] = y * 1.2 * k + (y < 0 ? y * .1 : 0); bz[i] = z * 1.95 * k;
+}
+const bd = new Float32Array(BN);
+// network: nodes drifting down a long corridor
+const nodes = []; while (nodes.length < 130) { const x = rr(-9, 9), y = rr(-7, 7), z = rr(-9, -54); if (Math.hypot(x, y) > 2.2) nodes.push([x, y, z]); }
+const edges = []; nodes.forEach((a, i) => { nodes.map((b, j) => [Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]), j]).filter(o => o[1] !== i).sort((p, q) => p[0] - q[0]).slice(0, 2).forEach(o => edges.push([i, o[1]])); });
+// dust
+const dust = Array.from({ length: 260 }, () => [rr(-13, 13), rr(-9, 9), rr(-70, 12)]);
+// axon curve running to the synapse
+const AX = []; for (let i = 0; i <= 240; i++) { const t = i / 240, e = sstep(t); AX.push([1.2 + (-4.8 - 1.2) * e + Math.sin(t * 9) * .3 * (1 - t * .6), -.5 + .7 * e + Math.cos(t * 7) * .25 * (1 - t * .6), -8 - 54 * t]); }
+// synapse
+const SZ = -62, PRE = [-2.6, .2, SZ], POST = [3.2, .2, SZ];
+function sphere(c, r, n) { const a = []; for (let i = 0; i < n; i++) { let x, y, z, l; do { x = rr(-1, 1); y = rr(-1, 1); z = rr(-1, 1); l = Math.hypot(x, y, z); } while (l > 1 || l < .05); a.push([c[0] + x / l * r, c[1] + y / l * r, c[2] + z / l * r]); } return a; }
+const preP = sphere(PRE, 2.2, 2200), postP = sphere(POST, 3, 3200);
+const vesicles = Array.from({ length: 10 }, () => [PRE[0] + rr(-1.2, .9), PRE[1] + rr(-1.2, 1.2), SZ + rr(-1.2, 1.2), rr(0, 6.28)]);
+const receptors = Array.from({ length: 14 }, () => [.22, PRE[1] + rr(-1.5, 1.5), SZ + rr(-1.5, 1.5)]);
+const ntSeed = Array.from({ length: 16 }, () => [rr(-1.4, 1.4), rr(-1.4, 1.4), rr(0, 1)]);
+
+/* ---------- camera ---------- */
+const KF = [[0, 7.2], [.2, 5.6], [.45, -12], [.72, -40], [.84, -48.5], [1, -51]];
+function camZ(p) { for (let i = 0; i < KF.length - 1; i++) if (p <= KF[i + 1][0]) { const u = (p - KF[i][0]) / (KF[i + 1][0] - KF[i][0]); return KF[i][1] + (KF[i + 1][1] - KF[i][1]) * u; } return KF[KF.length - 1][1]; }
+const cam = { x: 0, y: 0, z: 9 }; let yaw = 0, pit = 0, yC = 1, yS = 0, pC = 1, pS = 0;
+const o = [0, 0, 0, 0]; let OX = 0;
+function proj(x, y, z) {
+  const dx = x - cam.x, dy = y - cam.y, dz = cam.z - z;
+  const x1 = dx * yC + dz * yS, z1 = -dx * yS + dz * yC, y1 = dy * pC + z1 * pS, z2 = -dy * pS + z1 * pC;
+  if (z2 < .15) return false; const s = F / z2; o[0] = W / 2 + OX + x1 * s; o[1] = H / 2 - y1 * s; o[2] = s; o[3] = z2; return true;
+}
+const fog = z => clamp(1 - (z - 3) / 62, .06, 1);
+
+/* ---------- input ---------- */
+let mx = 0, my = 0, tx = 0, ty = 0, cur = 0;
+addEventListener('pointermove', e => { mx = e.clientX / W - .5; my = e.clientY / H - .5; });
+const target = () => { const m = document.documentElement.scrollHeight - innerHeight; return m > 0 ? clamp(scrollY / m, 0, 1) : 0; };
+
+/* ---------- panels ---------- */
+const panels = [[0, .0, .17], [1, .24, .44], [2, .5, .7], [3, .78, 1.01]].map(([i, a, b]) => ({ el: document.getElementById('p' + i), a, b }));
+const scaleTxt = document.getElementById('scaleTxt'), hint = document.getElementById('hint'), rail = document.getElementById('railFill');
+function ui(p) {
+  for (const { el, a, b } of panels) {
+    const k = Math.min(a <= 0 ? 1 : sstep((p - a) / .05), b > 1 ? 1 : 1 - sstep((p - (b - .05)) / .05)), on = p >= a && p <= b ? k : 0;
+    el.style.opacity = on.toFixed(3); el.style.transform = `translateY(${((1 - on) * 14).toFixed(1)}px)`;
+  }
+  scaleTxt.textContent = p < .3 ? 'about 10 cm' : p < .55 ? 'about 1 mm' : p < .78 ? 'about 100 µm' : 'about 20 nm';
+  hint.style.opacity = p < .03 ? .7 : 0; rail.style.height = (p * 100).toFixed(1) + '%';
+}
+
+/* ---------- drawing ---------- */
+function draw(time, p) {
+  // background
+  const bg = ctx.createRadialGradient(W / 2, H * .5, 0, W / 2, H * .5, Math.max(W, H) * .75);
+  bg.addColorStop(0, '#0d5260'); bg.addColorStop(1, '#021217'); ctx.globalCompositeOperation = 'source-over'; ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
+
+  OX = W * (W > 760 ? .17 * (1 - sstep(p / .25)) + .09 * sstep((p - .75) / .15) : 0); cam.z = camZ(p); const calm = 1 - sstep((p - .72) / .12);
+  cam.x = Math.sin(p * 6.5) * .55 * calm; cam.y = (1.25 * (1 - sstep(p / .3))) + Math.cos(p * 5) * .3 * calm;
+  const bp = .2 * (1 - sstep(p / .3)); yaw += (mx * .3 - yaw) * .05; pit += (my * .16 + bp - pit) * .05;
+  yC = Math.cos(yaw); yS = Math.sin(yaw); pC = Math.cos(pit); pS = Math.sin(pit);
+
+  // ground shadow and rings under the brain
+  const gk = 1 - sstep(p / .26);
+  if (gk > .01) {
+    ctx.save(); ctx.beginPath(); let first = true;
+    for (let i = 0; i <= 48; i++) { const a = i / 48 * 6.2832; if (proj(Math.cos(a) * 2.4, -1.95, Math.sin(a) * 2.4)) { first ? ctx.moveTo(o[0], o[1]) : ctx.lineTo(o[0], o[1]); first = false; } }
+    ctx.closePath(); ctx.fillStyle = `rgba(0,10,14,${.5 * gk})`; ctx.shadowColor = `rgba(0,10,14,${.7 * gk})`; ctx.shadowBlur = 60; ctx.fill(); ctx.restore();
+    ctx.globalCompositeOperation = 'lighter'; ctx.lineWidth = 1;
+    for (let r = 0; r < 5; r++) {
+      const rad = 1.6 + r * 1.15 + ((time * .25) % 1) * .6; ctx.beginPath(); let f2 = true;
+      for (let i = 0; i <= 72; i++) { const a = i / 72 * 6.2832; if (proj(Math.cos(a) * rad, -1.95, Math.sin(a) * rad)) { f2 ? ctx.moveTo(o[0], o[1]) : ctx.lineTo(o[0], o[1]); f2 = false; } }
+      ctx.strokeStyle = `rgba(126,240,212,${(.2 - r * .03) * gk})`; ctx.stroke();
+    }
+  }
+  ctx.globalCompositeOperation = 'lighter';
+
+  // dust
+  ctx.fillStyle = 'rgba(180,255,240,.5)';
+  for (const d of dust) if (proj(d[0], d[1], d[2])) { const a = fog(o[3]) * .55; ctx.globalAlpha = a; const s = clamp(o[2] * .012, .6, 2.2); ctx.fillRect(o[0], o[1], s, s); }
+  ctx.globalAlpha = 1;
+
+  // brain (rotating, with a travelling wave of firing)
+  const ang = time * .22 + p * 2.2, cA = Math.cos(ang), sA = Math.sin(ang);
+  const wo = ((Math.floor(time / 4.5) % 3) + 3) % 3, wc = [[.9, .3, .4], [-.8, .5, -.6], [0, -.5, 1.2]][wo], wr = ((time % 4.5) / 4.5) * 3.6;
+  const A = [], B = [];
+  for (let i = 0; i < BN; i++) {
+    const X = bx[i] * cA + bz[i] * sA, Z = -bx[i] * sA + bz[i] * cA;
+    if (!proj(X, by[i], Z)) continue;
+    const near = clamp(o[3] / 1.6, 0, 1), d = Math.hypot(X - wc[0], by[i] - wc[1], Z - wc[2]), k = Math.exp(-Math.pow(d - wr, 2) * 22);
+    const sz = clamp(o[2] * .008, .7, 2.6), al = fog(o[3]) * near * (.35 + .65 * (.5 + .5 * Z / 2));
+    (k > .3 ? B : A).push(o[0], o[1], sz, clamp(al + (k > .3 ? .3 : 0), 0, 1));
+  }
+  ctx.fillStyle = 'rgb(126,240,212)'; for (let i = 0; i < A.length; i += 4) { ctx.globalAlpha = A[i + 3]; ctx.fillRect(A[i], A[i + 1], A[i + 2], A[i + 2]); }
+  ctx.fillStyle = 'rgb(255,179,71)'; for (let i = 0; i < B.length; i += 4) { ctx.globalAlpha = B[i + 3]; ctx.fillRect(B[i] - .5, B[i + 1] - .5, B[i + 2] + .7, B[i + 2] + .7); }
+  ctx.globalAlpha = 1;
+
+  // network edges, nodes and travelling pulses
+  const NA = sstep((p - .1) / .16); ctx.lineWidth = 1;
+  for (let i = 0; NA > .01 && i < edges.length; i++) {
+    const a = nodes[edges[i][0]], b = nodes[edges[i][1]];
+    if (!proj(a[0], a[1], a[2])) continue; const ax = o[0], ay = o[1], az = o[3]; if (!proj(b[0], b[1], b[2])) continue;
+    ctx.strokeStyle = `rgba(126,240,212,${(.32 * fog(az) * NA).toFixed(3)})`; ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(o[0], o[1]); ctx.stroke();
+    if (i % 5 === 0) { const u = ((time * .35 + i * .37) % 1); const px = a[0] + (b[0] - a[0]) * u, py = a[1] + (b[1] - a[1]) * u, pz = a[2] + (b[2] - a[2]) * u;
+      if (proj(px, py, pz)) { ctx.globalAlpha = fog(o[3]) * NA; const s = clamp(o[2] * .5, 6, 60); ctx.drawImage(SP.amber, o[0] - s / 2, o[1] - s / 2, s, s); ctx.globalAlpha = 1; } }
+  }
+  for (const n of nodes) if (NA > .01 && proj(n[0], n[1], n[2])) { ctx.globalAlpha = fog(o[3]) * NA; const s = clamp(o[2] * .55, 5, 90); ctx.drawImage(SP.aqua, o[0] - s / 2, o[1] - s / 2, s, s); }
+  ctx.globalAlpha = 1;
+
+  // axon
+  ctx.lineCap = 'round';
+  for (let i = 0; NA > .01 && i < AX.length - 1; i++) {
+    const a = AX[i], b = AX[i + 1]; if (!proj(a[0], a[1], a[2])) continue; const ax = o[0], ay = o[1], s = o[2], z = o[3]; if (!proj(b[0], b[1], b[2])) continue;
+    const f = fog(z) * NA; ctx.strokeStyle = `rgba(126,240,212,${(.28 * f).toFixed(3)})`; ctx.lineWidth = clamp(s * .16, 1, 40); ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(o[0], o[1]); ctx.stroke();
+    ctx.strokeStyle = `rgba(230,255,248,${(.55 * f).toFixed(3)})`; ctx.lineWidth = clamp(s * .03, .6, 7); ctx.stroke();
+  }
+
+  // synapse: bulbs, vesicles, receptors
+  const far = clamp((p - .6) / .15, 0, 1);
+  if (far > 0 || cam.z < -20) {
+    ctx.fillStyle = 'rgb(126,240,212)';
+    for (const q of preP) if (proj(q[0], q[1], q[2])) { ctx.globalAlpha = fog(o[3]); const s = clamp(o[2] * .022, 1.2, 3.4); ctx.fillRect(o[0], o[1], s, s); }
+    ctx.fillStyle = 'rgb(255,159,207)';
+    for (const q of postP) if (proj(q[0], q[1], q[2])) { ctx.globalAlpha = fog(o[3]) * .95; const s = clamp(o[2] * .022, 1.2, 3.4); ctx.fillRect(o[0], o[1], s, s); }
+    ctx.globalAlpha = 1;
+    for (const v of vesicles) if (proj(v[0] + Math.sin(time + v[3]) * .12, v[1] + Math.cos(time * .8 + v[3]) * .12, v[2])) { const s = clamp(o[2] * .5, 8, 80); ctx.globalAlpha = fog(o[3]); ctx.drawImage(SP.amber, o[0] - s / 2, o[1] - s / 2, s, s); }
+    ctx.globalAlpha = 1;
+  }
+  // pulses along the axon and neurotransmitter bursts (period 4s, three staggered cycles)
+  for (let c = 0; c < 3; c++) {
+    const tc = (time + c * 1.3333) % 4, u = tc / 1.6;
+    if (u <= 1 && NA > .01) { const q = AX[Math.min(AX.length - 1, Math.round(u * (AX.length - 1)))]; if (proj(q[0], q[1], q[2])) { const s = clamp(o[2] * .8, 8, 130); ctx.globalAlpha = fog(o[3]); ctx.drawImage(SP.amber, o[0] - s / 2, o[1] - s / 2, s, s); ctx.globalAlpha = 1; } }
+    else {
+      const age = (tc - 1.6) / 1.0; if (age < 1) {
+        const e = sstep(age);
+        for (const n of ntSeed) { const x = -.45 + .65 * e + Math.sin(age * 6 + n[2] * 6) * .05; if (proj(x, PRE[1] + n[0], SZ + n[1])) { const s = clamp(o[2] * .22, 5, 40); ctx.globalAlpha = Math.sin(Math.PI * age) * fog(o[3]); ctx.drawImage(SP.amber, o[0] - s / 2, o[1] - s / 2, s, s); } }
+        if (age > .65) for (const r of receptors) if (proj(r[0], r[1], r[2])) { const s = clamp(o[2] * .5, 6, 80); ctx.globalAlpha = Math.sin(Math.PI * (age - .65) / .35) * fog(o[3]); ctx.drawImage(SP.rose, o[0] - s / 2, o[1] - s / 2, s, s); }
+        ctx.globalAlpha = 1;
+      }
+    }
+  }
+  ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+}
+
+let last = performance.now(), time = 0;
+function frame(now) {
+  const dt = clamp((now - last) / 1000, 0, .05); last = now; time += dt * (REDUCED ? .15 : 1);
+  const t = target(); cur += (t - cur) * .08; if (Math.abs(t - cur) < .0004) cur = t;
+  ui(cur); draw(time, cur); requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
