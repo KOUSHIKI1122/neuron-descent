@@ -10,6 +10,8 @@
 
 # Neuron Descent
 
+[**Try it live →**](https://koushiki1122.github.io/neuron-descent/)
+
 A scroll-driven 3D dive from the whole brain down to a single synapse. Scroll and the camera flies through a point-cloud brain, falls between a network of neurons, rides along an axon, and ends at the gap where one cell talks to the next.
 
 The 3D is a tiny hand-written engine on a 2D canvas: perspective projection, depth fog, additive glow and soft ground shadows. There is no Three.js and no build step, so the whole project is one HTML file.
